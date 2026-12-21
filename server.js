@@ -23,7 +23,7 @@ const h=t=>crypto.createHash('sha256').update(t).digest('hex'),J=(s,c,o,x)=>{s.w
 const tries={};const limited=k=>{const n=Date.now();tries[k]=(tries[k]||[]).filter(t=>n-t<6e4);return tries[k].length>=8};
 const clientIp=q=>String(q.headers['x-forwarded-for']||'').split(',')[0].trim()||q.socket.remoteAddress||'unknown';
 function hash(pw,salt){return crypto.scryptSync(pw,salt,64).toString('hex')}
-const uf=id=>path.join(UD,id+'.json'),blank=(name,email)=>({v:2,u:Date.now(),profile:{name,email:email||'',u:Date.now()},settings:{u:0,hours:[2,3,3,3,3,3,2],start:'18:00',end:'22:30',session:50,brk:10,unav:[],theme:'',pf:25,pb:5},subjects:[],hist:[],done:{},plan:{u:0,sessions:[]}});
+const uf=id=>path.join(UD,id+'.json'),blank=(name,email)=>({v:2,u:Date.now(),profile:{name,email:email||'',u:Date.now()},settings:{u:0,hours:[2,3,3,3,3,3,2],start:'18:00',end:'22:30',session:50,brk:10,unav:[],theme:'light',pf:25,pb:5},subjects:[],hist:[],done:{},plan:{u:0,sessions:[]}});
 const isEmail=v=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)&&v.length<=120;
 const isUsername=v=>/^[a-z0-9_.-]{3,32}$/.test(v);
 const isValidId=v=>isUsername(v)||isEmail(v);

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -48,7 +48,7 @@ svg.ic.lg{width:22px;height:22px}
 /* Layout shell */
 #app{display:flex;min-height:100vh}
 main{flex:1;min-width:0;width:100%;max-width:1120px;margin:0 auto;padding:16px 14px calc(88px + env(safe-area-inset-bottom))}
-main.auth-main{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px 16px}
+main.auth-main{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px 16px;max-width:1040px}
 
 /* Navigation */
 nav{position:fixed;z-index:20;background:var(--cd);border-color:var(--bd);display:flex}
@@ -253,13 +253,37 @@ input[type=checkbox]:hover{border-color:var(--ac)}
 .chart-lbl{font-size:11px;color:var(--mu)}
 .timer{font:700 46px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;margin:10px 0 14px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 
-/* Auth */
-.auth{width:100%;max-width:400px;margin:0 auto;padding:28px 24px;box-shadow:var(--sh-md)}
+/* Auth & Landing */
+.landing{width:100%;max-width:980px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+.landing-auth{order:1;width:100%}
+.landing-guide{order:2;min-width:0}
+@media(min-width:840px){
+  .landing{grid-template-columns:minmax(0,1.28fr) minmax(320px,400px);gap:24px;align-items:center}
+  .landing-guide{order:1}
+  .landing-auth{order:2}
+}
+.auth{width:100%;max-width:400px;margin:0 auto;padding:26px 22px;box-shadow:var(--sh-md)}
 .auth-brand{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .auth-brand h1{margin:0;font-size:21px}
 .auth-foot{margin:16px 0 0;text-align:center;font-size:13.5px;color:var(--mu)}
 .auth-link{background:none;border:0;color:var(--ac);font:600 13.5px system-ui;cursor:pointer;padding:2px 4px}
 .auth-link:hover{text-decoration:underline}
+.guide-card{padding:24px 22px;box-shadow:var(--sh)}
+.guide-eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ac-t);background:var(--ac-s);padding:4px 10px;border-radius:999px;margin-bottom:12px}
+.guide-title{margin:0 0 6px;font-size:24px;line-height:1.25;letter-spacing:-.02em}
+.guide-sub{margin:0 0 18px;color:var(--mu);font-size:14px}
+.guide-steps{display:grid;gap:10px;margin:0 0 16px;padding:0;list-style:none}
+.guide-steps li{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;color:var(--tx2)}
+.guide-num{width:22px;height:22px;border-radius:999px;background:var(--ac);color:#fff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none;margin-top:1px}
+.guide-code{margin:8px 0 12px;padding:12px 14px;border-radius:var(--r-sm);background:var(--bg2);border:1px solid var(--bd);font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--tx);overflow-x:auto;white-space:pre}
+.guide-rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:10px}
+.guide-rule{padding:9px 11px;border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--cd2);font-size:12.5px;color:var(--tx2)}
+.guide-rule b{display:block;color:var(--tx);margin-bottom:2px;font-size:12.5px}
+.guide-tip{margin-top:12px;padding:10px 12px;border-radius:var(--r-sm);background:var(--am-s);color:var(--am-t);font-size:12.5px;line-height:1.45}
+@media(max-width:480px){
+  .guide-card,.auth{padding:18px 16px}
+  .guide-title{font-size:20px}
+}
 
 /* Empty state */
 .empty{text-align:center;padding:28px 16px;color:var(--mu)}
@@ -350,7 +374,7 @@ let A=null,U=null,V={
   showSubMeta:false,modal:null,bulkPrev:null
 },dirty=false,tmr,syncSt='ok',PM={t:null,left:null,mode:'f'},dragId=null,toastSeq=0;
 
-const blank=n=>({v:2,u:now(),profile:{name:n,email:'',u:now()},settings:{u:0,hours:[2,3,3,3,3,3,2],start:'18:00',end:'22:30',session:50,brk:10,unav:[],theme:'',pf:25,pb:5},subjects:[],hist:[],done:{},plan:{u:0,sessions:[]}});
+const blank=n=>({v:2,u:now(),profile:{name:n,email:'',u:now()},settings:{u:0,hours:[2,3,3,3,3,3,2],start:'18:00',end:'22:30',session:50,brk:10,unav:[],theme:'light',pf:25,pb:5},subjects:[],hist:[],done:{},plan:{u:0,sessions:[]}});
 const subs=()=>U.subjects.filter(s=>!s.x),tops=s=>s.topics.filter(t=>!t.x),LK=()=>'syl2:'+A.username;
 const sColor=(s,i)=>s&&s.color||COLORS[(i||0)%COLORS.length];
 const sIcon=s=>s&&s.icon||'📘';
@@ -765,7 +789,7 @@ function profile(){
     <div class="row"><input type="date" id="ud" style="width:auto"><button class="b sm" data-act="addun">Add day</button>${(s.unav||[]).map(d=>`<span class="tag">${d} <a href="#" data-rmun="${d}" aria-label="Remove">×</a></span>`).join('')}</div>
     <div style="margin-top:12px"><button class="b p sm" data-act="savesettings">Save &amp; recalculate plan</button></div>
   </div>
-  <div class="card"><h3>Appearance</h3><div class="row" style="margin-top:8px">${[['','System Auto'],['light','Light'],['dark','Dark']].map(t=>`<button class="b sm ${s.theme==t[0]?'p':''}" data-th="${t[0]}">${t[1]}</button>`).join('')}</div></div>
+  <div class="card"><h3>Appearance</h3><div class="row" style="margin-top:8px">${[['light','Light'],['dark','Dark'],['system','System Auto']].map(t=>`<button class="b sm ${(s.theme||'light')==t[0]?'p':''}" data-th="${t[0]}">${t[1]}</button>`).join('')}</div></div>
   <div class="card"><h3>Data &amp; backup</h3>
     <div class="row" style="margin-top:8px"><button class="b sm" data-act="export">${ic('dl','sm')} Export JSON</button><button class="b sm" data-act="import">${ic('ul','sm')} Import JSON</button><input type="file" id="imf" accept=".json" hidden><button class="b sm" data-act="legacyfile">Import old export…</button><input type="file" id="lgf" accept=".json" hidden></div>
     ${hasOld?'<div class="ban" style="margin-top:10px"><span>Old tracker progress found on this device.</span><button class="b sm" data-act="legacy">Import it</button></div>':''}
@@ -785,16 +809,43 @@ function more(){
 
 function authv(){
   const known=Object.keys(localStorage).filter(k=>/^syl2:[^:]+$/.test(k)&&k!='syl2:last').map(k=>k.slice(5)),r=V.auth=='reg',busy=!!V.authBusy;
-  return `<div class="auth card">
-    <div class="auth-brand"><span class="brand-mark">${ic('book')}</span><h1>Study Planner</h1></div>
-    <div class="mu" style="margin-bottom:14px">${r?'Create your profile to start planning':'Sign in to your account'}</div>
-    ${V.err?`<div class="ban e" role="alert">${esc(V.err)}</div>`:''}
-    ${r?`<label class="f">Your name<input type="text" id="an" autocomplete="name" value="${esc(V.authForm.name)}" placeholder="e.g. Alex" ${busy?'disabled':''}></label>`:''}
-    <label class="f">Username or email<input type="text" id="au" autocapitalize="none" autocomplete="username" value="${esc(V.authForm.user)}" placeholder="you@example.com or username" ${busy?'disabled':''}></label>
-    <label class="f">Password${r?' (8+ characters)':''}<input type="password" id="ap" autocomplete="${r?'new-password':'current-password'}" value="${esc(V.authForm.pass)}" ${busy?'disabled':''}></label>
-    <button class="b p" data-act="${r?'reg':'login'}" style="width:100%;margin-top:10px" ${busy?'disabled':''}>${busy?(r?'Creating profile…':'Signing in…'):(r?'Create profile':'Sign in')}</button>
-    <div class="auth-foot">${r?'Already have a profile?':'New here?'} <button type="button" class="auth-link" data-act="toggle" ${busy?'disabled':''}>${r?'I already have a profile':'Create a new profile'}</button></div>
-    ${known.length&&!r?`<div class="row" style="margin-top:14px;justify-content:center"><span class="xs">On this device:</span>${known.map(k=>`<button type="button" class="chip" style="min-height:28px;padding:3px 10px;font-size:12px" data-fill="${esc(k)}">${esc(k)}</button>`).join('')}</div>`:''}
+  return `<div class="landing">
+    <section class="card guide-card landing-guide" aria-label="Quick import syllabus guide">
+      <div class="guide-eyebrow">Quick Start Guide</div>
+      <h2 class="guide-title">Add your whole syllabus in seconds</h2>
+      <p class="guide-sub">Sign in and upload a plain text file — Study Planner creates your subject, sets topic priorities, and builds your study schedule automatically.</p>
+      <ol class="guide-steps">
+        <li><span class="guide-num">1</span><span>Go to <b>My Subjects</b> and click <b>Quick import</b>.</span></li>
+        <li><span class="guide-num">2</span><span>Upload a <b>.txt</b>, <b>.md</b>, or <b>.csv</b> UTF-8 file (PDF/Word not supported) or paste your syllabus text directly.</span></li>
+        <li><span class="guide-num">3</span><span>Click <b>Preview import</b> to pick a new or existing subject, add an exam date, edit topic names or <b>H/M/L</b> priority, then click <b>Import</b>.</span></li>
+      </ol>
+      <div class="xs" style="font-weight:600;color:var(--tx)">Exact file format</div>
+      <pre class="guide-code">Operating Systems (BCST301)
+- Introduction [M]
+- Process Management [H]
+- Scheduling criteria: CPU, Throughput [H]
+- Generation of OS [L]
+- Topic without tag (defaults to Medium)</pre>
+      <div class="guide-rules">
+        <div class="guide-rule"><b>Line 1 header</b>Auto-detected as subject name when line 2 starts with <code>-</code>, <code>*</code>, <code>•</code>, or <code>1.</code></div>
+        <div class="guide-rule"><b>One topic per line</b>Leading <code>-</code>, <code>*</code>, or <code>•</code> bullets are stripped automatically. Blank lines are ignored.</div>
+        <div class="guide-rule"><b>Priority tags</b>Add <code>[H]</code>, <code>[M]</code>, or <code>[L]</code> at the end of a line. Missing tag defaults to <b>Medium</b>.</div>
+      </div>
+      <div class="guide-tip"><b>Tip for commas:</b> Use <b>Quick import</b> instead of <i>Bulk add topics</i> when topic names contain commas (e.g. <code>First Fit, Best Fit, Worst fit</code>). Quick import keeps full lines intact, while Bulk add splits uploaded files at commas.</div>
+    </section>
+    <section class="landing-auth">
+      <div class="auth card">
+        <div class="auth-brand"><span class="brand-mark">${ic('book')}</span><h1>Study Planner</h1></div>
+        <div class="mu" style="margin-bottom:14px">${r?'Create your profile to start planning':'Sign in to your account'}</div>
+        ${V.err?`<div class="ban e" role="alert">${esc(V.err)}</div>`:''}
+        ${r?`<label class="f">Your name<input type="text" id="an" autocomplete="name" value="${esc(V.authForm.name)}" placeholder="e.g. Alex" ${busy?'disabled':''}></label>`:''}
+        <label class="f">Username or email<input type="text" id="au" autocapitalize="none" autocomplete="username" value="${esc(V.authForm.user)}" placeholder="you@example.com or username" ${busy?'disabled':''}></label>
+        <label class="f">Password${r?' (8+ characters)':''}<input type="password" id="ap" autocomplete="${r?'new-password':'current-password'}" value="${esc(V.authForm.pass)}" ${busy?'disabled':''}></label>
+        <button class="b p" data-act="${r?'reg':'login'}" style="width:100%;margin-top:10px" ${busy?'disabled':''}>${busy?(r?'Creating profile…':'Signing in…'):(r?'Create profile':'Sign in')}</button>
+        <div class="auth-foot">${r?'Already have a profile?':'New here?'} <button type="button" class="auth-link" data-act="toggle" ${busy?'disabled':''}>${r?'I already have a profile':'Create a new profile'}</button></div>
+        ${known.length&&!r?`<div class="row" style="margin-top:14px;justify-content:center"><span class="xs">On this device:</span>${known.map(k=>`<button type="button" class="chip" style="min-height:28px;padding:3px 10px;font-size:12px" data-fill="${esc(k)}">${esc(k)}</button>`).join('')}</div>`:''}
+      </div>
+    </section>
   </div>`;
 }
 
@@ -812,8 +863,8 @@ const TABS=[
 const MOB_SHORT={dash:'Home',subj:'Subjects',plan:'Planner',cal:'Calendar',more:'More'};
 
 function render(){
-  const th=A&&U?U.settings.theme:'';
-  document.documentElement.dataset.theme=th||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+  const th=A&&U?U.settings.theme:'light';
+  document.documentElement.dataset.theme=th=='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):(th||'light');
   const nv=$('#nav'),mn=$('#main'),y=scrollY;
   if(!A||!U){
     nv.hidden=true;$('#app').className='';mn.className='auth-main';mn.innerHTML=authv();renderModal();return;
