@@ -43,4 +43,15 @@ let n=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCo
  for(let i=0;i<9;i++)await R(cj(),'/api/login',{username:'alice',password:'nope'+i+'xxxx'});ok((await R(cj(),'/api/login',{username:'alice',password:'password123'})).s==429,'login rate limiting');
  // path traversal
  const pt=await fetch(B+'/..%2fserver.js');ok(pt.status==404,'no path traversal');
+ // email registration, trimming, clear 400/409/403 messages & malformed JSON
+ const em=cj();
+ const emBad=await R(em,'/api/register',{username:'not-an-email@',password:'password123'});ok(emBad.s==400&&/invalid email/i.test(emBad.j.error||''),'invalid email format returns clear 400');
+ const emEmpty=await R(em,'/api/register',{username:'   ',password:'password123'});ok(emEmpty.s==400&&emEmpty.j.error,'empty username returns clear 400');
+ const pwEmpty=await R(em,'/api/login',{username:'alice',password:''});ok(pwEmpty.s==400&&pwEmpty.j.error,'empty login password returns clear 400');
+ const emOk=await R(em,'/api/register',{username:'  Student@Example.COM  ',password:'password123',name:'Student'});ok(emOk.s==200&&emOk.j.username=='student@example.com'&&!emOk.j.hash&&!emOk.j.salt&&!emOk.j.password,'email registration trims/lowercases and leaks no secrets');
+ const emDup=await R(cj(),'/api/register',{email:'student@example.com',password:'password123'});ok(emDup.s==409&&/already registered/i.test(emDup.j.error||''),'duplicate email returns clear 409');
+ const emLog=cj();ok((await R(emLog,'/api/login',{email:'  STUDENT@example.com ',password:'password123'})).s==200&&(await R(emLog,'/api/me')).s==200,'email login + session check work');
+ ok((await R(emLog,'/api/logout',{})).s==200&&(await R(emLog,'/api/me')).s==401,'logout invalidates session');
+ const badJson=await fetch(B+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:'{bad json'});ok(badJson.status==400&&!!(await badJson.json()).error,'malformed JSON returns clear 400 error');
+ const nullOrg=await fetch(B+'/api/login',{method:'POST',headers:{origin:'null','content-type':'application/json'},body:'{}'});ok(nullOrg.status==403,'null Origin blocked cleanly (no 500 crash)');
  console.log(n+' checks');srv.kill();fs.rmSync(dir,{recursive:true,force:true})})().catch(e=>{console.error(e);srv.kill();process.exit(1)});

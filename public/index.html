@@ -345,7 +345,7 @@ const SUB_ICONS=['📘','💻','📐','⚡','🧪','📊','🧠','🌐'];
 // ---- State ----
 let A=null,U=null,V={
   tab:'dash',f:'today',sub:null,cm:today().slice(0,7),cd:today(),rv:null,
-  auth:'login',err:'',authForm:{name:'',user:'',pass:''},
+  auth:'login',err:'',authBusy:false,authForm:{name:'',user:'',pass:''},
   subQ:'',subF:'all',tpQ:'',tpF:'all',tpExp:{},noteQ:'',noteSub:'',
   showSubMeta:false,modal:null,bulkPrev:null
 },dirty=false,tmr,syncSt='ok',PM={t:null,left:null,mode:'f'},dragId=null,toastSeq=0;
@@ -373,7 +373,16 @@ async function push(){if(!A)return;if(!navigator.onLine){setSync('off');return}t
 async function pull(){if(!A)return;if(dirty||localStorage[LK()+':d'])return push();if(!navigator.onLine){setSync('off');return}try{const r=await fetch('/api/state?rev='+(localStorage[LK()+':rev']||0));if(!r.ok)return;const j=await r.json();if(j.same){setSync('ok');return}U=mergeDoc(U,j.doc);localStorage[LK()]=JSON.stringify(U);localStorage[LK()+':rev']=j.rev;setSync('ok');bg()}catch(e){setSync('off')}}
 async function load(){let l=null;try{l=JSON.parse(localStorage[LK()])}catch(e){}U=l||blank(A.name);try{const r=await fetch('/api/state');if(r.ok){const j=await r.json();U=mergeDoc(U,j.doc);localStorage[LK()+':rev']=j.rev;localStorage[LK()]=JSON.stringify(U);setSync('ok');if(l&&JSON.stringify(U)!=JSON.stringify(j.doc))dirty=true,push()}}catch(e){setSync('off')}}
 async function boot(){try{const r=await fetch('/api/me');if(r.ok){A=await r.json();localStorage['syl2:last']=A.username;await load()}}catch(e){const l=localStorage['syl2:last'];if(l&&localStorage['syl2:'+l]){A={username:l,name:l};U=JSON.parse(localStorage['syl2:'+l]);setSync('off')}}render()}
-async function api(p,b,m){const r=await fetch(p,{method:m||'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});return{ok:r.ok,j:await r.json().catch(()=>({}))}}
+async function api(p,b,m){
+  try{
+    const r=await fetch(p,{method:m||'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok&&!j.error)j.error=r.status>=500?'Server temporarily unavailable. Please try again.':'Request failed (HTTP '+r.status+').';
+    return{ok:r.ok,status:r.status,j};
+  }catch(e){
+    return{ok:false,status:0,j:{error:'Unable to reach the server. Check your internet connection and try again.'}};
+  }
+}
 function mut(fn,replan,skipRender){fn();if(replan)regen();save();if(!skipRender)render()}
 
 // ---- Plan helpers ----
@@ -775,16 +784,16 @@ function more(){
 }
 
 function authv(){
-  const known=Object.keys(localStorage).filter(k=>/^syl2:[^:]+$/.test(k)&&k!='syl2:last').map(k=>k.slice(5)),r=V.auth=='reg';
+  const known=Object.keys(localStorage).filter(k=>/^syl2:[^:]+$/.test(k)&&k!='syl2:last').map(k=>k.slice(5)),r=V.auth=='reg',busy=!!V.authBusy;
   return `<div class="auth card">
     <div class="auth-brand"><span class="brand-mark">${ic('book')}</span><h1>Study Planner</h1></div>
     <div class="mu" style="margin-bottom:14px">${r?'Create your profile to start planning':'Sign in to your account'}</div>
-    ${V.err?`<div class="ban e">${esc(V.err)}</div>`:''}
-    ${r?`<label class="f">Your name<input type="text" id="an" autocomplete="name" value="${esc(V.authForm.name)}" placeholder="e.g. Alex"></label>`:''}
-    <label class="f">Username<input type="text" id="au" autocapitalize="none" autocomplete="username" value="${esc(V.authForm.user)}" placeholder="letters, numbers, . _ -"></label>
-    <label class="f">Password${r?' (8+ characters)':''}<input type="password" id="ap" autocomplete="${r?'new-password':'current-password'}" value="${esc(V.authForm.pass)}"></label>
-    <button class="b p" data-act="${r?'reg':'login'}" style="width:100%;margin-top:10px">${r?'Create profile':'Sign in'}</button>
-    <div class="auth-foot">${r?'Already have a profile?':'New here?'} <button type="button" class="auth-link" data-act="toggle">${r?'I already have a profile':'Create a new profile'}</button></div>
+    ${V.err?`<div class="ban e" role="alert">${esc(V.err)}</div>`:''}
+    ${r?`<label class="f">Your name<input type="text" id="an" autocomplete="name" value="${esc(V.authForm.name)}" placeholder="e.g. Alex" ${busy?'disabled':''}></label>`:''}
+    <label class="f">Username or email<input type="text" id="au" autocapitalize="none" autocomplete="username" value="${esc(V.authForm.user)}" placeholder="you@example.com or username" ${busy?'disabled':''}></label>
+    <label class="f">Password${r?' (8+ characters)':''}<input type="password" id="ap" autocomplete="${r?'new-password':'current-password'}" value="${esc(V.authForm.pass)}" ${busy?'disabled':''}></label>
+    <button class="b p" data-act="${r?'reg':'login'}" style="width:100%;margin-top:10px" ${busy?'disabled':''}>${busy?(r?'Creating profile…':'Signing in…'):(r?'Create profile':'Sign in')}</button>
+    <div class="auth-foot">${r?'Already have a profile?':'New here?'} <button type="button" class="auth-link" data-act="toggle" ${busy?'disabled':''}>${r?'I already have a profile':'Create a new profile'}</button></div>
     ${known.length&&!r?`<div class="row" style="margin-top:14px;justify-content:center"><span class="xs">On this device:</span>${known.map(k=>`<button type="button" class="chip" style="min-height:28px;padding:3px 10px;font-size:12px" data-fill="${esc(k)}">${esc(k)}</button>`).join('')}</div>`:''}
   </div>`;
 }
@@ -907,10 +916,20 @@ document.addEventListener('click',async e=>{
 });
 
 async function act(a,v){
-  if(a=='toggle'){V.auth=V.auth=='reg'?'login':'reg';V.err='';render()}
+  if(a=='toggle'){if(V.authBusy)return;V.auth=V.auth=='reg'?'login':'reg';V.err='';render()}
   else if(a=='login'||a=='reg'){
-    const r=await api(a=='reg'?'/api/register':'/api/login',{username:v('au'),password:v('ap'),name:v('an')});
-    if(!r.ok){V.err=r.j.error||'Failed';return render()}
+    if(V.authBusy)return;
+    const un=String(v('au')||'').trim(),pw=String(v('ap')||''),nm=String(v('an')||'').trim();
+    V.authForm={name:nm,user:un,pass:pw};
+    const isEmail=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(un),isUser=/^[a-zA-Z0-9_.-]{3,32}$/.test(un);
+    if(!un){V.err='Please enter your username or email address.';return render()}
+    if(a=='reg'&&!isEmail&&!isUser){V.err=un.includes('@')?'Invalid email format. Please check your email address.':'Username must be 3-32 characters (letters, numbers, . _ -) or a valid email.';return render()}
+    if(!pw){V.err='Please enter your password.';return render()}
+    if(a=='reg'&&pw.length<8){V.err='Password must be at least 8 characters long.';return render()}
+    V.err='';V.authBusy=true;render();
+    const r=await api(a=='reg'?'/api/register':'/api/login',{username:un,password:pw,name:nm});
+    V.authBusy=false;
+    if(!r.ok){V.err=r.j.error||'Unable to sign in. Please try again.';return render()}
     V.err='';V.authForm={name:'',user:'',pass:''};A=r.j;localStorage['syl2:last']=A.username;await load();if(!U.plan.sessions.length)regen();render();
   }
   else if(a=='logout'||a=='switch'){try{await api('/api/logout')}catch(e){}A=null;U=null;V.tab='dash';V.sub=null;render()}
