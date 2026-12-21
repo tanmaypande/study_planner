@@ -2,8 +2,6 @@
 
 A zero-dependency Node.js + vanilla JavaScript Progressive Web App (PWA) for multi-user syllabus tracking, spaced-repetition revision, and deterministic exam study planning.
 
-> **Note:** The application lives in the [`syllabus_tracker/`](syllabus_tracker/) directory. See [`syllabus_tracker/README.md`](syllabus_tracker/README.md) for deployment and storage details.
-
 ## Features
 
 - **Multi-User Accounts & Isolation**
@@ -15,45 +13,47 @@ A zero-dependency Node.js + vanilla JavaScript Progressive Web App (PWA) for mul
   - Respects per-day available hours, study time windows (`start`–`end`), session/break durations, and unavailable dates.
   - Automatically detects missed sessions, reschedules unfinished work forward, and warns when remaining study hours cannot fit before an exam.
 - **Offline-First PWA & Multi-Device Sync (`public/sw.js`, `public/merge.js`)**
-  - Works offline via Service Worker (`planner-v2`) and `localStorage`.
+  - Works offline via Service Worker (`planner-v3`, network-first) and `localStorage`.
   - Conflict-free per-item merging using timestamps (`u`) and delete tombstones (`x: 1`) so edits across multiple devices are preserved.
-- **Views & Study Tools**
-  - **Dashboard**, **My Subjects** (single and bulk topic entry), **Study Planner** (with built-in Pomodoro timer), **Calendar**, **Revision Tracker**, **Progress Analytics**, and **Profile & Settings** (JSON export/import and legacy progress migration).
+- **Modern UI & Study Tools**
+  - **Dashboard** (simplified 2-column layout with progress ring, today's schedule, and exam countdowns)
+  - **My Subjects** (color/icon swatches, drag-and-drop topic ordering, subtopics, weak flags, quick syllabus import with live editable preview)
+  - **Study Planner** (7-day schedule + built-in Pomodoro focus timer)
+  - **Calendar**, **Revision Tracker**, **Progress Analytics**, **Notes** (searchable across all topics), and **Settings** (Light/Dark/Auto theme, JSON export/import, legacy progress migration)
 - **Legacy Compatibility**
-  - Preserves existing `syllabus_tracker/data.json` and supports the unauthenticated `/api/state` endpoint by default (disable with `LEGACY_API=off`).
+  - Preserves existing `data.json` and supports the unauthenticated `/api/state` endpoint by default (disable with `LEGACY_API=off`).
 
 ## Repository Structure
 
 ```text
-syllabus_track/
+.
+├── public/
+│   ├── icons/                # PWA icons
+│   ├── index.html            # Responsive SPA UI (HTML/CSS/JS)
+│   ├── legacy-syllabus.js    # Original syllabus data for migration
+│   ├── manifest.webmanifest  # PWA manifest
+│   ├── merge.js              # Conflict-free document merge logic
+│   ├── planner.js            # Deterministic study-plan generator
+│   └── sw.js                 # Service worker (network-first, planner-v3)
+├── tests/
+│   ├── api.test.js           # 24 API, auth, concurrency & security checks
+│   └── ui.test.py            # End-to-end Playwright browser tests
+├── .gitignore
+├── data.json                 # Legacy shared state file (untouched)
+├── package.json              # Scripts: start, test (Node 18+)
 ├── README.md
-└── syllabus_tracker/
-    ├── .gitignore
-    ├── README.md                  # Deployment & migration guide
-    ├── data.json                  # Legacy shared state file (untouched)
-    ├── package.json
-    ├── server.js                  # Zero-dependency HTTP/API server
-    ├── public/
-    │   ├── index.html             # Single-file responsive SPA UI
-    │   ├── legacy-syllabus.js     # Original syllabus data for migration
-    │   ├── manifest.webmanifest   # PWA manifest
-    │   ├── merge.js               # Conflict-free document merge logic
-    │   ├── planner.js             # Deterministic study-plan generator
-    │   ├── sw.js                  # Service worker (network-first)
-    │   └── icons/                 # App icons
-    └── tests/
-        ├── api.test.js            # 24 API, auth, concurrency & security checks
-        └── ui.test.py             # End-to-end Playwright browser tests
+├── server.js                 # Zero-dependency HTTP/API server
+└── vercel.json               # Vercel services configuration
 ```
 
 ## Quick Start
 
-Requires **Node.js** (no external npm dependencies).
+Requires **Node.js 18+** (no external npm dependencies).
 
 ```bash
 git clone https://github.com/tanmaypande/syllabus_track.git
-cd syllabus_track/syllabus_tracker
-node server.js
+cd syllabus_track
+npm start
 ```
 
 Then open [http://localhost:3000](http://localhost:3000) in your browser.
@@ -71,17 +71,21 @@ Then open [http://localhost:3000](http://localhost:3000) in your browser.
 
 - **API & Security Tests** (runs an isolated server on a temporary directory):
   ```bash
-  cd syllabus_tracker
-  node tests/api.test.js
+  npm test
   ```
 - **UI End-to-End Tests** (requires Python 3 + Playwright with Chromium):
   ```bash
-  cd syllabus_tracker
   python3 tests/ui.test.py
   ```
 
+## Storage & Hosting Notes
+
+- Each student has their own file `DATA_DIR/users/<id>.json`; accounts are in `accounts.json` (`scrypt`-hashed passwords), sessions in `sessions.json`. Writes are atomic and merged per item.
+- **Persistent disk hosts (Render / Railway / Fly / VPS):** Set `DATA_DIR` to a mounted persistent disk (e.g. `/var/data`) so user data survives redeploys. No Root Directory override is needed now that `package.json` and `server.js` live at the repository root.
+- **Serverless hosts (Vercel):** Vercel's filesystem is ephemeral/read-only outside `/tmp`, so JSON file storage will not persist across invocations. Move `/api/*` storage to a database (e.g. Postgres / Neon) before relying on production accounts on Vercel.
+
 ## Migrating Existing Progress
 
-1. `syllabus_tracker/data.json` and local browser progress from the previous tracker are never overwritten.
-2. Create an account in the upgraded app and open **Profile & Settings → Import old progress** (or import a JSON export from another device).
+1. `data.json` and the old client's local progress are never modified or deleted.
+2. Create an account in the app and open **Settings → Import it** (if old local progress is detected) or **Import old export…** to load a JSON backup from another device.
 3. Set exam dates on your imported subjects to generate a personalized study plan.

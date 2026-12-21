@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "study_planner": {
-      "root": "syllabus_tracker",
+      "root": ".",
       "runtime": "node",
       "entrypoint": "server.js"
     }
