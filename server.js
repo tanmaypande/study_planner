@@ -297,8 +297,9 @@ async function handle(q,s){
    const ss=await sess(q),P=u.pathname;
    if(P=='/api/state'&&!ss){ // legacy single-user compatibility
     if(process.env.LEGACY_API=='off')return J(s,401,{error:'login required'});
+    if(/(?:^|;\s*)sid=/.test(q.headers.cookie||''))return J(s,401,{error:'login required'});
     if(q.method=='GET')return J(s,200,await store.getLegacy());
-    if(q.method=='PUT'){const n=await body(q);if(!n)return J(s,400,{error:'Invalid JSON payload'});return J(s,200,await store.saveLegacy(n))}
+    if(q.method=='PUT'){const n=await body(q);if(!n)return J(s,400,{error:'Invalid JSON payload'});if(n.doc)return J(s,401,{error:'login required'});return J(s,200,await store.saveLegacy(n))}
    }
    if(P=='/api/register'&&q.method=='POST'){
     const b=await body(q);
