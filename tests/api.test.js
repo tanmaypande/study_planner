@@ -1,7 +1,7 @@
 // Run: node tests/api.test.js  (starts its own server on a temp data dir)
 const {spawn}=require('child_process'),fs=require('fs'),os=require('os'),path=require('path'),assert=require('assert');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'plan-')),port=3200+Math.floor(Math.random()*500),B='http://localhost:'+port;
-const srv=spawn('node',['server.js'],{env:{...process.env,PORT:port,DATA_DIR:dir,LEGACY_FILE:path.join(dir,'legacy.json')},cwd:path.join(__dirname,'..')});
+const srv=spawn('node',['server.js'],{env:{...process.env,PORT:port,DATABASE_URL:'',DATA_DIR:dir,LEGACY_FILE:path.join(dir,'legacy.json')},cwd:path.join(__dirname,'..')});
 const cj=()=>({c:''}),R=async(j,p,b,m)=>{const r=await fetch(B+p,{method:m||(b?'POST':'GET'),headers:{'content-type':'application/json',cookie:j.c},body:b?JSON.stringify(b):undefined});const sc=r.headers.get('set-cookie');if(sc)j.c=sc.split(';')[0];return{s:r.status,j:await r.json().catch(()=>({}))}};
 let n=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCode=1;n++};
 (async()=>{await new Promise(r=>setTimeout(r,800));
