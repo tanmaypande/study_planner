@@ -3,20 +3,36 @@
 // Legacy unauthenticated /api/state keeps working for the already-installed old app unless LEGACY_API=off.
 const http=require('http'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),merge=require('./public/merge.js');
 
-// Minimal .env loader (does not override variables already set in process.env)
+// Minimal .env / .env.local loader (does not override variables already set in process.env)
 (function loadEnv(){
- try{
-  const raw=fs.readFileSync(path.join(__dirname,'.env'),'utf8');
-  for(const line of raw.split(/\r?\n/)){
-   const m=/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
-   if(!m||process.env[m[1]]!==undefined)continue;
-   process.env[m[1]]=m[2].replace(/^(['"])(.*)\1$/,'$2');
-  }
- }catch(e){}
+ for(const name of ['.env.local','.env']){
+  try{
+   const raw=fs.readFileSync(path.join(__dirname,name),'utf8');
+   for(const line of raw.split(/\r?\n/)){
+    const m=/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+    if(!m||process.env[m[1]]!==undefined)continue;
+    process.env[m[1]]=m[2].replace(/^(['"])(.*)\1$/,'$2');
+   }
+  }catch(e){}
+ }
 })();
 
 const PORT=process.env.PORT||3000,PUB=path.join(__dirname,'public'),LEG=process.env.LEGACY_FILE||path.join(__dirname,'data.json');
 const DB_URL=(process.env.DATABASE_URL||'').trim();
+const RT_URL=(process.env.NEON_REALTIME_URL||'').trim();
+const RT_SECRET=(process.env.NEON_REALTIME_SECRET||'').trim();
+let rtModPromise=null;
+async function getRealtimeServer(){
+ if(!RT_URL||!RT_SECRET||!DB_URL)return null;
+ if(!rtModPromise){
+  rtModPromise=(async()=>{
+   const {createRealtime,rawSql}=await import('@neon/realtime/server');
+   const db=decodeURIComponent(new URL(DB_URL).pathname.replace(/^\//,''))||'neondb';
+   return{realtime:createRealtime({secret:RT_SECRET,db}),rawSql};
+  })().catch(e=>{rtModPromise=null;throw e});
+ }
+ return rtModPromise;
+}
 const T={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
 const h=t=>crypto.createHash('sha256').update(t).digest('hex'),J=(s,c,o,x)=>{s.writeHead(c,{'content-type':'application/json','cache-control':'no-store',...(x||{})});s.end(JSON.stringify(o))};
 const tries={};const limited=k=>{const n=Date.now();tries[k]=(tries[k]||[]).filter(t=>n-t<6e4);return tries[k].length>=8};
@@ -121,6 +137,12 @@ function createPgStore(connectionString){
       data JSONB NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
      );
+     CREATE TABLE IF NOT EXISTS study_live_notes (
+      id SERIAL PRIMARY KEY,
+      uid TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+     );
     `);
    })().catch(e=>{initPromise=null;throw e});
   }
@@ -224,6 +246,14 @@ function createPgStore(connectionString){
     await c.query('COMMIT');
     return r;
    }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+  },
+  async addLiveNote(uid,noteBody){
+   await ensureInit();
+   const {rows}=await pool.query(
+    'INSERT INTO study_live_notes (uid,body) VALUES ($1,$2) RETURNING id,pg_current_xact_id()::text AS txid',
+    [uid,noteBody]
+   );
+   return{kind:'committed',id:Number(rows[0].id),txid:rows[0].txid};
   }
  };
 }
@@ -306,6 +336,21 @@ async function handle(q,s){
    const un=ss.uid,a=await store.getAccount(un);
    if(!a)return J(s,401,{error:'login required'});
    if(P=='/api/me')return J(s,200,{username:un,name:a.name});
+   if(P=='/api/realtime/notes/live'&&q.method=='POST'){
+    const rt=await getRealtimeServer();
+    if(!rt)return J(s,503,{error:'Neon Realtime is not configured on this server.'});
+    const query=rt.rawSql('SELECT id,uid,body,created_at FROM study_live_notes WHERE uid = $1 ORDER BY id DESC LIMIT 20',[un]);
+    const sealed=await rt.realtime.seal({query});
+    return J(s,200,{url:RT_URL,...sealed});
+   }
+   if(P=='/api/realtime/notes'&&q.method=='POST'){
+    if(!store.addLiveNote)return J(s,503,{error:'Postgres storage is required for live notes.'});
+    const b=await body(q);
+    const text=String(b&&b.body||'').trim().slice(0,500);
+    if(!text)return J(s,400,{error:'Note body is required.'});
+    const res=await store.addLiveNote(un,text);
+    return J(s,200,res);
+   }
    if(P=='/api/logout'&&q.method=='POST'){
     const m=/sid=([a-f0-9]+)/.exec(q.headers.cookie||'');
     if(m)await store.deleteSession(h(m[1]));

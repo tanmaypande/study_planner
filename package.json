@@ -10,6 +10,10 @@
     "test": "node tests/api.test.js"
   },
   "dependencies": {
-    "pg": "^8.23.1"
+    "@neon/config": "^1.18.1",
+    "@neon/env": "^2.1.30",
+    "@neon/realtime": "^0.2.3",
+    "pg": "^8.23.1",
+    "ws": "^8.23.4"
   }
 }

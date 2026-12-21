@@ -3,3 +3,4 @@ userdata/
 node_modules/
 .env
 .env.*
+.neon
