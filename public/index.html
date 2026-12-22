@@ -77,6 +77,8 @@ nav button.on{color:var(--ac);background:var(--ac-s)}
   .avatar{width:30px;height:30px;border-radius:50%;background:var(--ac-s);color:var(--ac);font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;flex:none}
   .user-meta{min-width:0;flex:1}
   .user-meta b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .user-logout{width:30px!important;height:30px!important;min-width:30px;padding:0!important;justify-content:center!important;border-radius:8px;flex:none!important;color:var(--mu)}
+  .user-logout:hover{background:var(--rd-s)!important;color:var(--rd)!important}
   .sync-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--mu)}
   .sync-dot i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
   .sync-dot.off i{background:var(--am)}
@@ -825,7 +827,8 @@ function profile(){
 
 function more(){
   return `<div class="pg-head"><h1>More</h1></div>`+
-    [['ana','chart','Progress'],['rev','repeat','Revision Tracker'],['notes','note','Notes'],['prof','gear','Settings']].map(t=>`<button class="more-item" data-t="${t[0]}">${ic(t[1])}<span>${t[2]}</span>${ic('chevR','sm')}</button>`).join('');
+    [['ana','chart','Progress'],['rev','repeat','Revision Tracker'],['notes','note','Notes'],['prof','gear','Settings']].map(t=>`<button class="more-item" data-t="${t[0]}">${ic(t[1])}<span>${t[2]}</span>${ic('chevR','sm')}</button>`).join('')+
+    `<button class="more-item" data-act="logout" style="color:var(--rd)">${ic('logout')}<span>Sign out</span></button>`;
 }
 
 function authv(){
@@ -916,7 +919,7 @@ function render(){
   }).join('');
   nv.innerHTML=`<div class="nav-brand"><span class="brand-mark">${ic('book')}</span>Study Planner</div>
     <div class="nav-links" style="display:contents">${links}</div>
-    <div class="nav-foot"><div class="user-pill"><span class="avatar">${esc(ini)}</span><div class="user-meta"><b>${esc(U.profile.name||A.name)}</b><span id="sync-st" class="sync-dot ${syncSt=='off'?'off':syncSt=='ing'?'ing':''}"><i></i>${syncSt=='off'?'Offline':syncSt=='ing'?'Syncing…':'Saved'}</span></div></div></div>`;
+    <div class="nav-foot"><div class="user-pill"><span class="avatar">${esc(ini)}</span><div class="user-meta"><b>${esc(U.profile.name||A.name)}</b><span id="sync-st" class="sync-dot ${syncSt=='off'?'off':syncSt=='ing'?'ing':''}"><i></i>${syncSt=='off'?'Offline':syncSt=='ing'?'Syncing…':'Saved'}</span></div><button type="button" class="user-logout" data-act="logout" title="Sign out" aria-label="Sign out">${ic('logout','sm')}</button></div></div>`;
   mn.innerHTML=(({dash,subj:subjects,plan:planner,cal:calendar,rev:revision,ana:analytics,notes,prof:profile,more})[V.tab]||dash)();
   renderModal();
   scrollTo(0,y);
@@ -1056,7 +1059,13 @@ async function act(a,v){
     if(!r.ok){V.err=r.j.error||'Unable to sign in. Please try again.';return render()}
     V.err='';V.okMsg='';V.authForm={name:'',user:'',pass:'',code:''};A=r.j;localStorage['syl2:last']=A.username;await load();if(!U.plan.sessions.length)regen();render();
   }
-  else if(a=='logout'||a=='switch'){try{await api('/api/logout')}catch(e){}A=null;U=null;V.tab='dash';V.sub=null;render()}
+  else if(a=='logout'||a=='switch'){
+    clearTimeout(tmr);dirty=false;
+    try{await api('/api/logout',{})}catch(e){}
+    localStorage.removeItem('syl2:last');
+    A=null;U=null;V.tab='dash';V.sub=null;V.modal=null;V.auth='login';V.err='';V.okMsg='';V.authForm={name:'',user:'',pass:'',code:''};
+    render();scrollTo(0,0);
+  }
   else if(a=='open-qi'){V.modal='quickImport';V.bulkPrev=null;renderModal()}
   else if(a=='qi-parse'){const raw=v('qi-raw')||'';const pv=parseSyllabusText(raw,true);if(!pv.topics.length)return toast('Paste at least one topic line');V.bulkPrev=pv;renderModal()}
   else if(a=='qi-back'){V.bulkPrev=null;renderModal()}
