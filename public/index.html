@@ -190,6 +190,10 @@ input[type=checkbox]:hover{border-color:var(--ac)}
 .ban{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--am-s);color:var(--am-t);border:1px solid rgba(217,119,6,.25);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:10px;font-size:13px}
 .ban.e{background:var(--rd-s);color:var(--rd-t);border-color:rgba(220,38,38,.25)}
 .ban.ok{background:var(--ok-s);color:var(--ok-t);border-color:rgba(22,163,74,.25)}
+.ban-msg{display:inline-flex;align-items:center;gap:8px;flex:1;min-width:0}
+.ban-acts{display:inline-flex;align-items:center;gap:6px;flex:none}
+.ban-x{width:26px;height:26px;min-height:26px;min-width:26px;padding:0;border:0;border-radius:6px;background:transparent;color:currentColor;opacity:.72;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.ban-x:hover{opacity:1;background:rgba(128,128,128,.16)}
 
 /* Sessions */
 .ss{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:11px;align-items:center;padding:10px 0;border-top:1px solid var(--bd)}
@@ -435,7 +439,17 @@ function sess(x,showD){
   const nm=t?t.name:(x.k=='M'?'Full mock test':'Practice set');
   return `<div class="ss ${dn?'done':''}"><input type="checkbox" data-tg="${x.id}" ${dn?'checked':''} aria-label="Done"><div class="t"><b>${esc(nm)}</b><div class="xs"><span class="sdot" style="background:${col}"></span>${showD?x.d+' · ':''}${x.s}–${x.e} · ${esc(sName(x.sj))} · ${KL[x.k]} · ${x.m}m</div></div>${mi?'<span class="tag r">Missed</span>':x.rs&&!dn?'<span class="tag a">Rescheduled</span>':dn?'<span class="tag g">Done</span>':''}</div>`;
 }
-const warns=()=>(U.plan.warn||[]).map(w=>`<div class="ban e"><span>${ic('alert','sm')} ${esc(w)}</span></div>`).join('');
+const DWK=()=>'syl2:'+A.username+':dwarn';
+function getDismissedWarns(){if(!A)return[];try{const x=JSON.parse(localStorage[DWK()]||'[]');return Array.isArray(x)?x:[]}catch(e){return[]}}
+function dismissWarn(w){if(!A)return;const s=new Set(getDismissedWarns());s.add(w);try{localStorage[DWK()]=JSON.stringify([...s])}catch(e){}}
+const DMK=()=>'syl2:'+A.username+':dmiss';
+const missKey=mi=>today()+':'+mi.length;
+const isMissDismissed=k=>{if(!A)return false;try{return localStorage[DMK()]==k}catch(e){return false}};
+function dismissMiss(k){if(!A)return;try{localStorage[DMK()]=k}catch(e){}}
+function warns(){
+  const dis=new Set(getDismissedWarns());
+  return (U.plan.warn||[]).filter(w=>!dis.has(w)).map(w=>`<div class="ban e" role="alert"><span class="ban-msg">${ic('alert','sm')} <span>${esc(w)}</span></span><span class="ban-acts"><button type="button" class="ban-x" data-dismiss-warn="${esc(w)}" title="Dismiss warning" aria-label="Dismiss warning">${ic('x','sm')}</button></span></div>`).join('');
+}
 
 // ---- Smart bulk syllabus parser ----
 function parseSyllabusText(raw,allowSubjectHeader){
@@ -499,7 +513,7 @@ function dash(){
   let h=`<div class="pg-head"><div><h1>Hi, ${esc(U.profile.name||A.name)}</h1><div class="pg-sub">${dateStr}</div></div>
     <div class="row"><button class="b" data-act="open-qi">${ic('paste','sm')} Quick import</button><button class="b p" data-sub="new">${ic('plus','sm')} Add subject</button></div></div>`;
   h+=warns();
-  if(mi.length)h+=`<div class="ban"><span>${ic('alert','sm')} <b>${mi.length}</b> missed session${mi.length==1?'':'s'} waiting to be rescheduled.</span><button class="b sm" data-act="resched">Reschedule</button></div>`;
+  if(mi.length&&!isMissDismissed(missKey(mi)))h+=`<div class="ban"><span class="ban-msg">${ic('alert','sm')} <span><b>${mi.length}</b> missed session${mi.length==1?'':'s'} waiting to be rescheduled.</span></span><span class="ban-acts"><button class="b sm" data-act="resched">Reschedule</button><button type="button" class="ban-x" data-dismiss-miss="${esc(missKey(mi))}" title="Dismiss" aria-label="Dismiss missed sessions notice">${ic('x','sm')}</button></span></div>`;
 
   h+=`<div class="stats s5">
     <div class="card stat"><b>${donePct}%</b><small>Syllabus done</small></div>
@@ -965,9 +979,11 @@ async function legacy(S){if(!S||!S.c)return toast('No progress found');await new
 document.addEventListener('click',async e=>{
   if(e.target.classList&&e.target.classList.contains('modal-bg')){closeModal();return}
   if(e.target.closest&&e.target.closest('button[data-mclose]')){closeModal();return}
-  const t=e.target.closest('[data-t],[data-f],[data-sf],[data-tpf],[data-tpexp],[data-sub],[data-act],[data-pr],[data-delsub],[data-deltp],[data-cd],[data-cm],[data-rvo],[data-th],[data-fill],[data-rmun],[data-scol],[data-sico],[data-stadd],[data-stdel],[data-qirm],[data-pw-tgl]');
+  const t=e.target.closest('[data-t],[data-f],[data-sf],[data-tpf],[data-tpexp],[data-sub],[data-act],[data-pr],[data-delsub],[data-deltp],[data-cd],[data-cm],[data-rvo],[data-th],[data-fill],[data-rmun],[data-scol],[data-sico],[data-stadd],[data-stdel],[data-qirm],[data-pw-tgl],[data-dismiss-warn],[data-dismiss-miss]');
   if(!t)return;
   const d=t.dataset,v=id=>$('#'+id)&&$('#'+id).value;
+  if(d.dismissWarn!=null){dismissWarn(d.dismissWarn);render();return}
+  if(d.dismissMiss!=null){dismissMiss(d.dismissMiss);render();return}
   if(d.pwTgl){const inp=$('#'+d.pwTgl);if(!inp)return;const show=inp.type=='password';inp.type=show?'text':'password';t.setAttribute('aria-pressed',show?'true':'false');t.setAttribute('aria-label',show?'Hide password':'Show password');t.innerHTML=ic(show?'eyeOff':'eye','sm');return}
   if(d.act&&['toggle','addun'].indexOf(d.act)<0||d.fill!=null||d.rmun)e.preventDefault();
   if(d.t){V.tab=d.t;V.sub=null;V.showSubMeta=false;render();scrollTo(0,0)}
