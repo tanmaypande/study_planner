@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 :root{
+  color-scheme:light;
   --bg:#f6f7fb;--bg2:#eef0f6;--cd:#ffffff;--cd2:#fafbfe;
   --tx:#111827;--tx2:#374151;--mu:#6b7280;
   --bd:#e5e7eb;--bd2:#d1d5db;
@@ -24,15 +25,16 @@
   --r:12px;--r-sm:8px;--r-lg:16px;
 }
 :root[data-theme=dark]{
-  --bg:#0b0e18;--bg2:#111626;--cd:#141a2c;--cd2:#192136;
-  --tx:#f1f5f9;--tx2:#cbd5e1;--mu:#8f9bb3;
-  --bd:#242d47;--bd2:#323d5d;
-  --ac:#6366f1;--ac-h:#818cf8;--ac-s:rgba(99,102,241,.16);--ac-t:#c7d2fe;
-  --ok:#22c55e;--ok-s:rgba(34,197,94,.16);--ok-t:#86efac;
-  --am:#f59e0b;--am-s:rgba(245,158,11,.16);--am-t:#fcd34d;
-  --rd:#ef4444;--rd-s:rgba(239,68,68,.16);--rd-t:#fca5a5;
-  --sh:0 1px 2px rgba(0,0,0,.3);
-  --sh-md:0 12px 32px rgba(0,0,0,.45);
+  color-scheme:dark;
+  --bg:#0b1020;--bg2:#12192d;--cd:#141b2e;--cd2:#1a233b;
+  --tx:#f1f5f9;--tx2:#cbd5e1;--mu:#9aa7c0;
+  --bd:#28334f;--bd2:#38466b;
+  --ac:#6366f1;--ac-h:#818cf8;--ac-s:rgba(99,102,241,.2);--ac-t:#c7d2fe;
+  --ok:#22c55e;--ok-s:rgba(34,197,94,.18);--ok-t:#86efac;
+  --am:#f59e0b;--am-s:rgba(245,158,11,.18);--am-t:#fcd34d;
+  --rd:#ef4444;--rd-s:rgba(239,68,68,.18);--rd-t:#fca5a5;
+  --sh:0 1px 2px rgba(0,0,0,.35);
+  --sh-md:0 12px 32px rgba(0,0,0,.5);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -148,6 +150,9 @@ select{
   appearance:none;-webkit-appearance:none;padding-right:32px;line-height:1.3;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 9px center;background-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+:root[data-theme=dark] select{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 select::-ms-expand{display:none}
 input[type=file]{font-size:12.5px;color:var(--mu);border:1px dashed var(--bd2);border-radius:var(--r-sm);padding:6px 8px;background:var(--cd2);cursor:pointer}
@@ -311,6 +316,15 @@ input[type=checkbox]:hover{border-color:var(--ac)}
 .toast-wrap{position:fixed;left:50%;bottom:calc(74px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:calc(100% - 28px);max-width:420px}
 @media(min-width:800px){.toast-wrap{bottom:22px}}
 .toast{pointer-events:auto;background:var(--tx);color:var(--cd);padding:10px 14px;border-radius:10px;box-shadow:var(--sh-md);display:flex;align-items:center;gap:12px;font-size:13px;font-weight:500;max-width:100%}
+:root[data-theme=dark] .toast{background:#1e293b;color:#f1f5f9;border:1px solid var(--bd2)}
+:root[data-theme=dark] .toast button{color:#a5b4fc}
+:root[data-theme=dark] nav{box-shadow:0 -2px 14px rgba(0,0,0,.38)}
+:root[data-theme=dark] nav button.on{color:var(--ac-t)}
+:root[data-theme=dark] .ban{border-color:rgba(245,158,11,.35)}
+:root[data-theme=dark] .ban.e{border-color:rgba(239,68,68,.35)}
+:root[data-theme=dark] .ban.ok{border-color:rgba(34,197,94,.35)}
+:root[data-theme=dark] .modal-bg{background:rgba(2,6,23,.72)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:rgba(148,163,184,.16);padding:1px 5px;border-radius:5px}
 .toast button{background:none;border:0;color:var(--ac-t);font-weight:700;cursor:pointer;padding:2px 4px;white-space:nowrap}
 :root[data-theme=light] .toast button{color:#a5b4fc}
 .parse-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--bd);border-radius:8px;margin-bottom:6px;background:var(--cd2)}
@@ -976,7 +990,9 @@ const MOB_SHORT={dash:'Home',subj:'Subjects',plan:'Planner',cal:'Calendar',more:
 
 function render(){
   const th=A&&U?U.settings.theme:'light';
-  document.documentElement.dataset.theme=th=='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):(th||'light');
+  const eff=th=='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):(th||'light');
+  document.documentElement.dataset.theme=eff;
+  const tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.content=eff=='dark'?'#0b1020':'#4f46e5';
   const nv=$('#nav'),mn=$('#main'),y=scrollY;
   if(!A||!U){
     nv.hidden=true;$('#app').className='';mn.className='auth-main';mn.innerHTML=authv();renderModal();return;
