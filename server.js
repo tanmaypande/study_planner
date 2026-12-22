@@ -327,22 +327,31 @@ function checkOrigin(q){
 async function sendResetEmail(to,code){
  const key=(process.env.RESEND_API_KEY||'').trim();
  if(!key)return false;
- const from=(process.env.MAIL_FROM||'Study Planner <onboarding@resend.dev>').trim();
- const res=await fetch('https://api.resend.com/emails',{
-  method:'POST',
-  headers:{authorization:'Bearer '+key,'content-type':'application/json'},
-  body:JSON.stringify({
-   from,
-   to:[to],
-   subject:'Your Study Planner password reset code',
-   text:`Your password reset code is: ${code}\n\nThis code expires in 15 minutes. If you did not request a reset, you can ignore this email.`
-  })
- });
- if(!res.ok){
-  const msg=await res.text().catch(()=>'');
-  throw new Error(`Email send failed (${res.status}): ${msg.slice(0,200)}`);
- }
- return true;
+ const from=(process.env.MAIL_FROM||process.env.RESEND_FROM||'Study Planner <onboarding@resend.dev>').trim();
+ const ctl=typeof AbortController!='undefined'?new AbortController():null;
+ const tid=ctl?setTimeout(()=>ctl.abort(),10000):null;
+ try{
+  const res=await fetch('https://api.resend.com/emails',{
+   method:'POST',
+   headers:{authorization:'Bearer '+key,'content-type':'application/json'},
+   ...(ctl?{signal:ctl.signal}:{}),
+   body:JSON.stringify({
+    from,
+    to:[to],
+    subject:'Your Study Planner password reset code',
+    text:`Your Study Planner password reset code is: ${code}\n\nThis code expires in 15 minutes. If you did not request a reset, you can safely ignore this email.`,
+    html:`<div style="font-family:system-ui,-apple-system,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#111827"><h2 style="margin:0 0 8px">Reset your password</h2><p style="margin:0 0 16px;color:#374151">Use this 6-digit code to reset your Study Planner password:</p><div style="font-size:32px;font-weight:700;letter-spacing:6px;background:#eef2ff;color:#3730a3;padding:14px 18px;border-radius:10px;text-align:center;margin-bottom:16px">${code}</div><p style="margin:0;font-size:13px;color:#6b7280">This code expires in 15 minutes. If you didn&rsquo;t request this, you can safely ignore this email.</p></div>`
+   })
+  });
+  if(!res.ok){
+   const msg=await res.text().catch(()=>'');
+   console.error(`[RESEND] Email send failed (${res.status}): ${msg.slice(0,240)}`);
+   const err=new Error('Could not send reset email right now. Please try again later.');
+   err.status=502;
+   throw err;
+  }
+  return true;
+ }finally{if(tid)clearTimeout(tid)}
 }
 async function login(s,q,uid,name){
  const tok=crypto.randomBytes(32).toString('hex');
@@ -416,7 +425,8 @@ async function handle(q,s){
      const st=isEmail(un)?null:await store.getState(a.id,a.name);
      const recipient=isEmail(un)?un:(st&&st.doc&&st.doc.profile&&isEmail(st.doc.profile.email)?st.doc.profile.email:'');
      if(hasResend&&recipient){
-      await sendResetEmail(recipient,code);
+      try{await sendResetEmail(recipient,code)}
+      catch(e){return J(s,e&&e.status||502,{error:e&&e.status?e.message:'Could not send reset email right now. Please try again later.'})}
      }else if(allowDev){
       devCode=code;
       console.log(`[PASSWORD RESET DEV] code for ${un}: ${code}`);
