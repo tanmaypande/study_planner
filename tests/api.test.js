@@ -54,4 +54,13 @@ let n=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCo
  ok((await R(emLog,'/api/logout',{})).s==200&&(await R(emLog,'/api/me')).s==401,'logout invalidates session');
  const badJson=await fetch(B+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:'{bad json'});ok(badJson.status==400&&!!(await badJson.json()).error,'malformed JSON returns clear 400 error');
  const nullOrg=await fetch(B+'/api/login',{method:'POST',headers:{origin:'null','content-type':'application/json'},body:'{}'});ok(nullOrg.status==403,'null Origin blocked cleanly (no 500 crash)');
+ // forgot password & reset password flow
+ const fpEmpty=await R(cj(),'/api/forgot-password',{username:''});ok(fpEmpty.s==400&&fpEmpty.j.error,'forgot-password rejects empty username');
+ const fpReq=await R(cj(),'/api/forgot-password',{username:'student@example.com'});ok(fpReq.s==200&&/^\d{6}$/.test(fpReq.j.devCode||''),'forgot-password returns 6-digit reset code in dev');
+ const rpBad=await R(cj(),'/api/reset-password',{username:'student@example.com',code:'000000',password:'newpass1234'});ok(rpBad.s==400,'reset-password rejects wrong code');
+ const rpWeak=await R(cj(),'/api/reset-password',{username:'student@example.com',code:fpReq.j.devCode,password:'short'});ok(rpWeak.s==400,'reset-password rejects weak password');
+ const rpOk=await R(cj(),'/api/reset-password',{username:'student@example.com',code:fpReq.j.devCode,password:'resetpass123'});ok(rpOk.s==200,'reset-password updates password with valid code');
+ const rpReuse=await R(cj(),'/api/reset-password',{username:'student@example.com',code:fpReq.j.devCode,password:'anotherpass1'});ok(rpReuse.s==400,'reset code cannot be reused');
+ ok((await R(cj(),'/api/login',{email:'student@example.com',password:'password123'})).s==401,'old password rejected after reset');
+ ok((await R(cj(),'/api/login',{email:'student@example.com',password:'resetpass123'})).s==200,'new password works after reset');
  console.log(n+' checks');srv.kill();fs.rmSync(dir,{recursive:true,force:true})})().catch(e=>{console.error(e);srv.kill();process.exit(1)});

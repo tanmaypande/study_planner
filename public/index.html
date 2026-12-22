@@ -189,6 +189,7 @@ input[type=checkbox]:hover{border-color:var(--ac)}
 .tag.ac{background:var(--ac-s);color:var(--ac-t)}
 .ban{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--am-s);color:var(--am-t);border:1px solid rgba(217,119,6,.25);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:10px;font-size:13px}
 .ban.e{background:var(--rd-s);color:var(--rd-t);border-color:rgba(220,38,38,.25)}
+.ban.ok{background:var(--ok-s);color:var(--ok-t);border-color:rgba(22,163,74,.25)}
 
 /* Sessions */
 .ss{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:11px;align-items:center;padding:10px 0;border-top:1px solid var(--bd)}
@@ -369,7 +370,7 @@ const SUB_ICONS=['📘','💻','📐','⚡','🧪','📊','🧠','🌐'];
 // ---- State ----
 let A=null,U=null,V={
   tab:'dash',f:'today',sub:null,cm:today().slice(0,7),cd:today(),rv:null,
-  auth:'login',err:'',authBusy:false,authForm:{name:'',user:'',pass:''},
+  auth:'login',err:'',okMsg:'',resetStep:1,authBusy:false,authForm:{name:'',user:'',pass:'',code:''},
   subQ:'',subF:'all',tpQ:'',tpF:'all',tpExp:{},noteQ:'',noteSub:'',
   showSubMeta:false,modal:null,bulkPrev:null
 },dirty=false,tmr,syncSt='ok',PM={t:null,left:null,mode:'f'},dragId=null,toastSeq=0;
@@ -808,7 +809,7 @@ function more(){
 }
 
 function authv(){
-  const known=Object.keys(localStorage).filter(k=>/^syl2:[^:]+$/.test(k)&&k!='syl2:last').map(k=>k.slice(5)),r=V.auth=='reg',busy=!!V.authBusy;
+  const known=Object.keys(localStorage).filter(k=>/^syl2:[^:]+$/.test(k)&&k!='syl2:last').map(k=>k.slice(5)),r=V.auth=='reg',fg=V.auth=='forgot',busy=!!V.authBusy;
   return `<div class="landing">
     <section class="card guide-card landing-guide" aria-label="Quick import syllabus guide">
       <div class="guide-eyebrow">Quick Start Guide</div>
@@ -836,14 +837,32 @@ function authv(){
     <section class="landing-auth">
       <div class="auth card">
         <div class="auth-brand"><span class="brand-mark">${ic('book')}</span><h1>Study Planner</h1></div>
+        ${fg?`
+        <div class="mu" style="margin-bottom:14px">${V.resetStep==1?'Reset your password':'Enter your 6-digit code and new password'}</div>
+        ${V.err?`<div class="ban e" role="alert">${esc(V.err)}</div>`:''}
+        ${V.okMsg?`<div class="ban ok" role="status">${esc(V.okMsg)}</div>`:''}
+        <label class="f">Username or email<input type="text" id="au" autocapitalize="none" autocomplete="username" value="${esc(V.authForm.user)}" placeholder="you@example.com or username" ${busy?'disabled':''}></label>
+        ${V.resetStep==2?`
+          <label class="f">6-digit reset code<input type="text" id="ac" inputmode="numeric" maxlength="6" autocomplete="one-time-code" value="${esc(V.authForm.code)}" placeholder="123456" ${busy?'disabled':''}></label>
+          <label class="f">New password (8+ characters)<input type="password" id="ap" autocomplete="new-password" value="${esc(V.authForm.pass)}" ${busy?'disabled':''}></label>
+          <button class="b p" data-act="forgot-reset" style="width:100%;margin-top:10px" ${busy?'disabled':''}>${busy?'Resetting password…':'Reset password'}</button>
+          <div class="auth-foot"><button type="button" class="auth-link" data-act="forgot-send" ${busy?'disabled':''}>Resend code</button> · <button type="button" class="auth-link" data-act="forgot-back" ${busy?'disabled':''}>Back to sign in</button></div>
+        `:`
+          <button class="b p" data-act="forgot-send" style="width:100%;margin-top:10px" ${busy?'disabled':''}>${busy?'Sending code…':'Send reset code'}</button>
+          <div class="auth-foot"><button type="button" class="auth-link" data-act="forgot-back" ${busy?'disabled':''}>Back to sign in</button></div>
+        `}
+        `:`
         <div class="mu" style="margin-bottom:14px">${r?'Create your profile to start planning':'Sign in to your account'}</div>
         ${V.err?`<div class="ban e" role="alert">${esc(V.err)}</div>`:''}
+        ${V.okMsg?`<div class="ban ok" role="status">${esc(V.okMsg)}</div>`:''}
         ${r?`<label class="f">Your name<input type="text" id="an" autocomplete="name" value="${esc(V.authForm.name)}" placeholder="e.g. Alex" ${busy?'disabled':''}></label>`:''}
         <label class="f">Username or email<input type="text" id="au" autocapitalize="none" autocomplete="username" value="${esc(V.authForm.user)}" placeholder="you@example.com or username" ${busy?'disabled':''}></label>
         <label class="f">Password${r?' (8+ characters)':''}<input type="password" id="ap" autocomplete="${r?'new-password':'current-password'}" value="${esc(V.authForm.pass)}" ${busy?'disabled':''}></label>
+        ${!r?`<div style="text-align:right;margin-top:4px"><button type="button" class="auth-link" style="font-size:12.5px" data-act="forgot-open" ${busy?'disabled':''}>Forgot password?</button></div>`:''}
         <button class="b p" data-act="${r?'reg':'login'}" style="width:100%;margin-top:10px" ${busy?'disabled':''}>${busy?(r?'Creating profile…':'Signing in…'):(r?'Create profile':'Sign in')}</button>
         <div class="auth-foot">${r?'Already have a profile?':'New here?'} <button type="button" class="auth-link" data-act="toggle" ${busy?'disabled':''}>${r?'I already have a profile':'Create a new profile'}</button></div>
         ${known.length&&!r?`<div class="row" style="margin-top:14px;justify-content:center"><span class="xs">On this device:</span>${known.map(k=>`<button type="button" class="chip" style="min-height:28px;padding:3px 10px;font-size:12px" data-fill="${esc(k)}">${esc(k)}</button>`).join('')}</div>`:''}
+        `}
       </div>
     </section>
   </div>`;
@@ -889,6 +908,7 @@ document.addEventListener('input',e=>{
   if(t.id=='an')V.authForm.name=t.value;
   else if(t.id=='au')V.authForm.user=t.value;
   else if(t.id=='ap')V.authForm.pass=t.value;
+  else if(t.id=='ac')V.authForm.code=t.value;
   else if(t.id=='sub-q'){V.subQ=t.value;render();const el=$('#sub-q');if(el){el.focus();el.setSelectionRange(t.value.length,t.value.length)}}
   else if(t.id=='tp-q'){V.tpQ=t.value;render();const el=$('#tp-q');if(el){el.focus();el.setSelectionRange(t.value.length,t.value.length)}}
   else if(t.id=='note-q'){V.noteQ=t.value;render();const el=$('#note-q');if(el){el.focus();el.setSelectionRange(t.value.length,t.value.length)}}
@@ -967,21 +987,51 @@ document.addEventListener('click',async e=>{
 });
 
 async function act(a,v){
-  if(a=='toggle'){if(V.authBusy)return;V.auth=V.auth=='reg'?'login':'reg';V.err='';render()}
+  if(a=='toggle'){if(V.authBusy)return;V.auth=V.auth=='reg'?'login':'reg';V.err='';V.okMsg='';render()}
+  else if(a=='forgot-open'){if(V.authBusy)return;V.auth='forgot';V.resetStep=1;V.err='';V.okMsg='';V.authForm.pass='';V.authForm.code='';render()}
+  else if(a=='forgot-back'){if(V.authBusy)return;V.auth='login';V.resetStep=1;V.err='';V.okMsg='';render()}
+  else if(a=='forgot-send'){
+    if(V.authBusy)return;
+    const un=String(v('au')||V.authForm.user||'').trim();
+    V.authForm.user=un;
+    if(!un){V.err='Please enter your username or email address.';return render()}
+    V.err='';V.okMsg='';V.authBusy=true;render();
+    const r=await api('/api/forgot-password',{username:un});
+    V.authBusy=false;
+    if(!r.ok){V.err=r.j.error||'Could not send reset code. Please try again.';return render()}
+    V.resetStep=2;
+    V.okMsg=r.j.devCode?`${r.j.message} (Local dev code: ${r.j.devCode})`:(r.j.message||'Check your email for the 6-digit reset code.');
+    render();
+  }
+  else if(a=='forgot-reset'){
+    if(V.authBusy)return;
+    const un=String(v('au')||V.authForm.user||'').trim(),code=String(v('ac')||'').trim(),pw=String(v('ap')||'');
+    V.authForm={...V.authForm,user:un,code,pass:pw};
+    if(!un){V.err='Please enter your username or email address.';return render()}
+    if(!/^\d{6}$/.test(code)){V.err='Please enter the 6-digit reset code.';return render()}
+    if(pw.length<8){V.err='New password must be at least 8 characters long.';return render()}
+    V.err='';V.okMsg='';V.authBusy=true;render();
+    const r=await api('/api/reset-password',{username:un,code,password:pw});
+    V.authBusy=false;
+    if(!r.ok){V.err=r.j.error||'Could not reset password. Please try again.';return render()}
+    V.auth='login';V.resetStep=1;V.authForm={name:'',user:un,pass:'',code:''};
+    V.okMsg=r.j.message||'Password reset! You can now sign in with your new password.';
+    render();
+  }
   else if(a=='login'||a=='reg'){
     if(V.authBusy)return;
     const un=String(v('au')||'').trim(),pw=String(v('ap')||''),nm=String(v('an')||'').trim();
-    V.authForm={name:nm,user:un,pass:pw};
+    V.authForm={name:nm,user:un,pass:pw,code:''};
     const isEmail=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(un),isUser=/^[a-zA-Z0-9_.-]{3,32}$/.test(un);
     if(!un){V.err='Please enter your username or email address.';return render()}
     if(a=='reg'&&!isEmail&&!isUser){V.err=un.includes('@')?'Invalid email format. Please check your email address.':'Username must be 3-32 characters (letters, numbers, . _ -) or a valid email.';return render()}
     if(!pw){V.err='Please enter your password.';return render()}
     if(a=='reg'&&pw.length<8){V.err='Password must be at least 8 characters long.';return render()}
-    V.err='';V.authBusy=true;render();
+    V.err='';V.okMsg='';V.authBusy=true;render();
     const r=await api(a=='reg'?'/api/register':'/api/login',{username:un,password:pw,name:nm});
     V.authBusy=false;
     if(!r.ok){V.err=r.j.error||'Unable to sign in. Please try again.';return render()}
-    V.err='';V.authForm={name:'',user:'',pass:''};A=r.j;localStorage['syl2:last']=A.username;await load();if(!U.plan.sessions.length)regen();render();
+    V.err='';V.okMsg='';V.authForm={name:'',user:'',pass:'',code:''};A=r.j;localStorage['syl2:last']=A.username;await load();if(!U.plan.sessions.length)regen();render();
   }
   else if(a=='logout'||a=='switch'){try{await api('/api/logout')}catch(e){}A=null;U=null;V.tab='dash';V.sub=null;render()}
   else if(a=='open-qi'){V.modal='quickImport';V.bulkPrev=null;renderModal()}

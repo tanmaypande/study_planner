@@ -34,3 +34,11 @@ CREATE TABLE IF NOT EXISTS study_live_notes (
   body TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  uid TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+  exp BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_resets_uid ON password_resets(uid);

@@ -62,9 +62,9 @@ function createFileStore(){
  const DIR=resolveDataDir(),UD=path.join(DIR,'users');
  const rd=(f,d)=>{try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch(e){return d}};
  const wr=(f,o)=>{fs.writeFileSync(f+'.tmp',JSON.stringify(o));fs.renameSync(f+'.tmp',f)};
- const IDX=path.join(DIR,'accounts.json'),SES=path.join(DIR,'sessions.json');
+ const IDX=path.join(DIR,'accounts.json'),SES=path.join(DIR,'sessions.json'),RST=path.join(DIR,'resets.json');
  const uf=id=>path.join(UD,id+'.json');
- const acc=rd(IDX,{}),ses=rd(SES,{});
+ const acc=rd(IDX,{}),ses=rd(SES,{}),rst=rd(RST,{});
  return {
   mode:'file',
   async init(){},
@@ -85,6 +85,19 @@ function createFileStore(){
   async getSession(th){const s=ses[th];if(!s||s.exp<Date.now())return null;return s},
   async createSession(th,uid,exp){ses[th]={uid,exp};wr(SES,ses)},
   async deleteSession(th){if(ses[th]){delete ses[th];wr(SES,ses)}},
+  async saveResetToken(uid,th,exp){
+   for(const k in rst)if(rst[k].uid===uid)delete rst[k];
+   rst[th]={uid,exp};wr(RST,rst);
+  },
+  async getResetToken(th,uid){
+   const r=rst[th];
+   if(!r||r.uid!==uid||r.exp<Date.now())return null;
+   return r;
+  },
+  async consumeResetToken(uid){
+   for(const k in rst)if(rst[k].uid===uid)delete rst[k];
+   wr(RST,rst);
+  },
   async getState(id,fallbackName){return rd(uf(id),{rev:0,doc:blank(fallbackName)})},
   async saveState(id,incomingDoc){
    const r=rd(uf(id),{rev:0,doc:null});
@@ -143,6 +156,12 @@ function createPgStore(connectionString){
       body TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
      );
+     CREATE TABLE IF NOT EXISTS password_resets (
+      token_hash TEXT PRIMARY KEY,
+      uid TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+      exp BIGINT NOT NULL
+     );
+     CREATE INDEX IF NOT EXISTS idx_password_resets_uid ON password_resets(uid);
     `);
    })().catch(e=>{initPromise=null;throw e});
   }
@@ -200,6 +219,28 @@ function createPgStore(connectionString){
   async deleteSession(th){
    await ensureInit();
    await pool.query('DELETE FROM sessions WHERE token_hash=$1',[th]);
+  },
+  async saveResetToken(uid,th,exp){
+   await ensureInit();
+   const c=await pool.connect();
+   try{
+    await c.query('BEGIN');
+    await c.query('DELETE FROM password_resets WHERE uid=$1',[uid]);
+    await c.query('INSERT INTO password_resets (token_hash,uid,exp) VALUES ($1,$2,$3)',[th,uid,exp]);
+    await c.query('COMMIT');
+   }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+  },
+  async getResetToken(th,uid){
+   await ensureInit();
+   const {rows}=await pool.query('SELECT uid,exp FROM password_resets WHERE token_hash=$1 AND uid=$2',[th,uid]);
+   if(!rows.length)return null;
+   const exp=Number(rows[0].exp);
+   if(exp<Date.now())return null;
+   return{uid:rows[0].uid,exp};
+  },
+  async consumeResetToken(uid){
+   await ensureInit();
+   await pool.query('DELETE FROM password_resets WHERE uid=$1',[uid]);
   },
   async getState(id,fallbackName){
    await ensureInit();
@@ -283,6 +324,26 @@ function checkOrigin(q){
  if(!expected)return true;
  try{return new URL(q.headers.origin).host===expected}catch(e){return false}
 }
+async function sendResetEmail(to,code){
+ const key=(process.env.RESEND_API_KEY||'').trim();
+ if(!key)return false;
+ const from=(process.env.MAIL_FROM||'Study Planner <onboarding@resend.dev>').trim();
+ const res=await fetch('https://api.resend.com/emails',{
+  method:'POST',
+  headers:{authorization:'Bearer '+key,'content-type':'application/json'},
+  body:JSON.stringify({
+   from,
+   to:[to],
+   subject:'Your Study Planner password reset code',
+   text:`Your password reset code is: ${code}\n\nThis code expires in 15 minutes. If you did not request a reset, you can ignore this email.`
+  })
+ });
+ if(!res.ok){
+  const msg=await res.text().catch(()=>'');
+  throw new Error(`Email send failed (${res.status}): ${msg.slice(0,200)}`);
+ }
+ return true;
+}
 async function login(s,q,uid,name){
  const tok=crypto.randomBytes(32).toString('hex');
  await store.createSession(h(tok),uid,Date.now()+30*864e5);
@@ -332,6 +393,59 @@ async function handle(q,s){
     const a=await store.getAccount(un),ok=a&&crypto.timingSafeEqual(Buffer.from(hash(pw,a.salt)),Buffer.from(a.hash));
     if(!ok){tries[k].push(Date.now());return J(s,401,{error:'Incorrect username/email or password.'})}
     return login(s,q,un,a.name);
+   }
+   if(P=='/api/forgot-password'&&q.method=='POST'){
+    const b=await body(q);
+    if(!b||typeof b!=='object')return J(s,400,{error:'Invalid JSON request body.'});
+    const un=normId(b),ip=clientIp(q);
+    if(!un)return J(s,400,{error:'Please enter your username or email address.'});
+    if(limited('f'+ip)||limited('fu'+un))return J(s,429,{error:'Too many reset requests. Please wait a minute and try again.'});
+    const hasResend=!!(process.env.RESEND_API_KEY||'').trim();
+    const isProd=process.env.NODE_ENV==='production'||!!process.env.VERCEL;
+    const allowDev=process.env.ALLOW_DEV_RESET_CODE==='1'||!isProd;
+    if(!hasResend&&!allowDev){
+     return J(s,503,{error:'Password reset email is not configured on this server yet. Please set RESEND_API_KEY in Vercel Environment Variables.'});
+    }
+    tries['f'+ip].push(Date.now());
+    tries['fu'+un].push(Date.now());
+    const a=await store.getAccount(un);
+    let devCode;
+    if(a){
+     const code=String(crypto.randomInt(100000,1000000));
+     await store.saveResetToken(un,h(un+':'+code),Date.now()+15*60*1000);
+     const st=isEmail(un)?null:await store.getState(a.id,a.name);
+     const recipient=isEmail(un)?un:(st&&st.doc&&st.doc.profile&&isEmail(st.doc.profile.email)?st.doc.profile.email:'');
+     if(hasResend&&recipient){
+      await sendResetEmail(recipient,code);
+     }else if(allowDev){
+      devCode=code;
+      console.log(`[PASSWORD RESET DEV] code for ${un}: ${code}`);
+     }else{
+      console.warn(`[PASSWORD RESET] No email address on file for account ${un}`);
+     }
+    }
+    return J(s,200,{
+     ok:1,
+     message:'If an account matches that email or username, a 6-digit reset code has been sent (valid for 15 minutes).',
+     ...(devCode?{devCode}:{})
+    });
+   }
+   if(P=='/api/reset-password'&&q.method=='POST'){
+    const b=await body(q);
+    if(!b||typeof b!=='object')return J(s,400,{error:'Invalid JSON request body.'});
+    const un=normId(b),code=String(b.code||'').trim(),pw=String(b.password||b.newPassword||''),k='rp'+un+clientIp(q);
+    if(!un)return J(s,400,{error:'Please enter your username or email address.'});
+    if(!/^\d{6}$/.test(code))return J(s,400,{error:'Please enter the 6-digit reset code.'});
+    if(!pw||pw.length<8)return J(s,400,{error:'New password must be at least 8 characters long.'});
+    if(limited(k))return J(s,429,{error:'Too many invalid reset attempts. Please wait a minute.'});
+    const tok=await store.getResetToken(h(un+':'+code),un);
+    if(!tok){tries[k].push(Date.now());return J(s,400,{error:'Invalid or expired reset code. Request a new code and try again.'})}
+    const a=await store.getAccount(un);
+    if(!a)return J(s,400,{error:'Invalid or expired reset code. Request a new code and try again.'});
+    const salt=crypto.randomBytes(16).toString('hex');
+    await store.updateAccountPassword(un,salt,hash(pw,salt));
+    await store.consumeResetToken(un);
+    return J(s,200,{ok:1,message:'Password updated! Sign in with your new password.'},{'set-cookie':'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'});
    }
    if(!ss)return J(s,401,{error:'login required'});
    const un=ss.uid,a=await store.getAccount(un);
