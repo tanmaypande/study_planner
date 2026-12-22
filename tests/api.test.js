@@ -63,4 +63,6 @@ let n=0;const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)process.exitCo
  const rpReuse=await R(cj(),'/api/reset-password',{username:'student@example.com',code:fpReq.j.devCode,password:'anotherpass1'});ok(rpReuse.s==400,'reset code cannot be reused');
  ok((await R(cj(),'/api/login',{email:'student@example.com',password:'password123'})).s==401,'old password rejected after reset');
  ok((await R(cj(),'/api/login',{email:'student@example.com',password:'resetpass123'})).s==200,'new password works after reset');
+ const disp=await R(cj(),'/api/register',{email:'fake@mailinator.com',password:'password123'});ok(disp.s==400&&/disposable/i.test(disp.j.error||''),'disposable email domain rejected');
+ const hdrs=await fetch(B+'/api/me');ok(hdrs.headers.get('x-content-type-options')=='nosniff'&&hdrs.headers.get('referrer-policy')=='no-referrer','security headers set on API responses');
  console.log(n+' checks');srv.kill();fs.rmSync(dir,{recursive:true,force:true})})().catch(e=>{console.error(e);srv.kill();process.exit(1)});

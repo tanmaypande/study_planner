@@ -34,7 +34,12 @@ async function getRealtimeServer(){
  return rtModPromise;
 }
 const T={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
-const h=t=>crypto.createHash('sha256').update(t).digest('hex'),J=(s,c,o,x)=>{s.writeHead(c,{'content-type':'application/json','cache-control':'no-store',...(x||{})});s.end(JSON.stringify(o))};
+const h=t=>crypto.createHash('sha256').update(t).digest('hex'),J=(s,c,o,x)=>{s.writeHead(c,{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',...(x||{})});s.end(JSON.stringify(o))};
+const safeEq=(a,b)=>{const ba=Buffer.from(String(a||'')),bb=Buffer.from(String(b||''));return ba.length===bb.length&&crypto.timingSafeEqual(ba,bb)};
+const isSecureReq=q=>(q.headers['x-forwarded-proto']||'')=='https'||!!(q.socket&&q.socket.encrypted);
+const clearSidHeader=q=>`sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${isSecureReq(q)?'; Secure':''}`;
+const DISPOSABLE_DOMAINS=new Set(['mailinator.com','tempmail.com','10minutemail.com','guerrillamail.com','yopmail.com','throwaway.email','trashmail.com','sharklasers.com','fakeinbox.com','dispostable.com','getnada.com','maildrop.cc']);
+const isDisposableEmail=v=>isEmail(v)&&DISPOSABLE_DOMAINS.has(v.split('@')[1]);
 const tries={};const limited=k=>{const n=Date.now();tries[k]=(tries[k]||[]).filter(t=>n-t<6e4);return tries[k].length>=8};
 const clientIp=q=>String(q.headers['x-forwarded-for']||'').split(',')[0].trim()||q.socket.remoteAddress||'unknown';
 function hash(pw,salt){return crypto.scryptSync(pw,salt,64).toString('hex')}
@@ -82,7 +87,7 @@ function createFileStore(){
    for(const k in ses)if(ses[k].uid===un)delete ses[k];
    wr(SES,ses);
   },
-  async getSession(th){const s=ses[th];if(!s||s.exp<Date.now())return null;return s},
+  async getSession(th){const s=ses[th];if(!s)return null;if(s.exp<Date.now()){delete ses[th];wr(SES,ses);return null}return s},
   async createSession(th,uid,exp){ses[th]={uid,exp};wr(SES,ses)},
   async deleteSession(th){if(ses[th]){delete ses[th];wr(SES,ses)}},
   async saveResetToken(uid,th,exp){
@@ -91,7 +96,8 @@ function createFileStore(){
   },
   async getResetToken(th,uid){
    const r=rst[th];
-   if(!r||r.uid!==uid||r.exp<Date.now())return null;
+   if(!r||r.uid!==uid)return null;
+   if(r.exp<Date.now()){delete rst[th];wr(RST,rst);return null}
    return r;
   },
   async consumeResetToken(uid){
@@ -209,7 +215,7 @@ function createPgStore(connectionString){
    const {rows}=await pool.query('SELECT uid,exp FROM sessions WHERE token_hash=$1',[th]);
    if(!rows.length)return null;
    const exp=Number(rows[0].exp);
-   if(exp<Date.now())return null;
+   if(exp<Date.now()){await pool.query('DELETE FROM sessions WHERE token_hash=$1',[th]).catch(()=>{});return null}
    return{uid:rows[0].uid,exp};
   },
   async createSession(th,uid,exp){
@@ -235,7 +241,7 @@ function createPgStore(connectionString){
    const {rows}=await pool.query('SELECT uid,exp FROM password_resets WHERE token_hash=$1 AND uid=$2',[th,uid]);
    if(!rows.length)return null;
    const exp=Number(rows[0].exp);
-   if(exp<Date.now())return null;
+   if(exp<Date.now()){await pool.query('DELETE FROM password_resets WHERE token_hash=$1',[th]).catch(()=>{});return null}
    return{uid:rows[0].uid,exp};
   },
   async consumeResetToken(uid){
@@ -356,7 +362,7 @@ async function sendResetEmail(to,code){
 async function login(s,q,uid,name){
  const tok=crypto.randomBytes(32).toString('hex');
  await store.createSession(h(tok),uid,Date.now()+30*864e5);
- const sec=(q.headers['x-forwarded-proto']||'')=='https'||q.socket.encrypted?'; Secure':'';
+ const sec=isSecureReq(q)?'; Secure':'';
  J(s,200,{username:uid,name},{'set-cookie':`sid=${tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${sec}`});
 }
 async function handle(q,s){
@@ -378,6 +384,7 @@ async function handle(q,s){
     if(limited('r'+ip))return J(s,429,{error:'Too many registration attempts. Please wait a minute.'});
     if(!un)return J(s,400,{error:'Please enter a username or email address.'});
     if(!isValidId(un))return J(s,400,{error:un.includes('@')?'Invalid email format. Please check your email address.':'Username must be 3-32 characters (letters, numbers, . _ -) or a valid email.'});
+    if(isDisposableEmail(un))return J(s,400,{error:'Disposable or temporary email addresses are not allowed. Please use a real email address.'});
     if(!pw)return J(s,400,{error:'Please enter a password.'});
     if(pw.length<8)return J(s,400,{error:'Password must be at least 8 characters long.'});
     if(await store.getAccount(un)){tries['r'+ip].push(Date.now());return J(s,409,{error:un.includes('@')?'This email is already registered. Try signing in instead.':'This username is already taken. Choose another or sign in.'})}
@@ -399,8 +406,9 @@ async function handle(q,s){
     if(!un)return J(s,400,{error:'Please enter your username or email address.'});
     if(!pw)return J(s,400,{error:'Please enter your password.'});
     if(limited(k))return J(s,429,{error:'Too many failed attempts. Please wait a minute.'});
-    const a=await store.getAccount(un),ok=a&&crypto.timingSafeEqual(Buffer.from(hash(pw,a.salt)),Buffer.from(a.hash));
+    const a=await store.getAccount(un),ok=a&&safeEq(hash(pw,a.salt),a.hash);
     if(!ok){tries[k].push(Date.now());return J(s,401,{error:'Incorrect username/email or password.'})}
+    delete tries[k];
     return login(s,q,un,a.name);
    }
    if(P=='/api/forgot-password'&&q.method=='POST'){
@@ -455,7 +463,7 @@ async function handle(q,s){
     const salt=crypto.randomBytes(16).toString('hex');
     await store.updateAccountPassword(un,salt,hash(pw,salt));
     await store.consumeResetToken(un);
-    return J(s,200,{ok:1,message:'Password updated! Sign in with your new password.'},{'set-cookie':'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'});
+    return J(s,200,{ok:1,message:'Password updated! Sign in with your new password.'},{'set-cookie':clearSidHeader(q)});
    }
    if(!ss)return J(s,401,{error:'login required'});
    const un=ss.uid,a=await store.getAccount(un);
@@ -479,7 +487,7 @@ async function handle(q,s){
    if(P=='/api/logout'&&q.method=='POST'){
     const m=/sid=([a-f0-9]+)/.exec(q.headers.cookie||'');
     if(m)await store.deleteSession(h(m[1]));
-    return J(s,200,{ok:1},{'set-cookie':'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'});
+    return J(s,200,{ok:1},{'set-cookie':clearSidHeader(q)});
    }
    if(P=='/api/state'){
     if(q.method=='GET'){const r=await store.getState(a.id,a.name);return J(s,200,u.searchParams.get('rev')==r.rev?{same:1,rev:r.rev}:r)}
@@ -496,17 +504,17 @@ async function handle(q,s){
    }
    if(P=='/api/password'&&q.method=='POST'){
     const b=await body(q);
-    if(!b||!crypto.timingSafeEqual(Buffer.from(hash(String(b.old||''),a.salt)),Buffer.from(a.hash)))return J(s,403,{error:'Current password is wrong'});
+    if(!b||!safeEq(hash(String(b.old||''),a.salt),a.hash))return J(s,403,{error:'Current password is wrong'});
     if(String(b.new||'').length<8)return J(s,400,{error:'Password must be at least 8 characters'});
     const salt=crypto.randomBytes(16).toString('hex');
     await store.updateAccountPassword(un,salt,hash(b.new,salt));
-    return J(s,200,{ok:1},{'set-cookie':'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'});
+    return J(s,200,{ok:1},{'set-cookie':clearSidHeader(q)});
    }
    if(P=='/api/account'&&q.method=='DELETE'){
     const b=await body(q);
-    if(!b||!crypto.timingSafeEqual(Buffer.from(hash(String(b.password||''),a.salt)),Buffer.from(a.hash)))return J(s,403,{error:'Password is wrong'});
+    if(!b||!safeEq(hash(String(b.password||''),a.salt),a.hash))return J(s,403,{error:'Password is wrong'});
     await store.deleteAccount(un,a.id);
-    return J(s,200,{ok:1},{'set-cookie':'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'});
+    return J(s,200,{ok:1},{'set-cookie':clearSidHeader(q)});
    }
    return J(s,404,{error:'not found'});
   }
