@@ -81,7 +81,8 @@ nav button.on{color:var(--ac);background:var(--ac-s)}
   .user-logout:hover{background:var(--rd-s)!important;color:var(--rd)!important}
   .sync-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--mu)}
   .sync-dot i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
-  .sync-dot.off i{background:var(--am)}
+  .sync-dot.err i{background:var(--am)}
+  .sync-dot.off i{background:var(--rd)}
   .sync-dot.ing i{background:var(--ac);animation:pulse 1s infinite}
 }
 @keyframes pulse{50%{opacity:.35}}
@@ -385,7 +386,7 @@ let A=null,U=null,V={
   auth:'login',err:'',okMsg:'',resetStep:1,authBusy:false,authForm:{name:'',user:'',pass:'',code:''},
   subQ:'',subF:'all',tpQ:'',tpF:'all',tpExp:{},noteQ:'',noteSub:'',
   showSubMeta:false,modal:null,bulkPrev:null
-},dirty=false,tmr,syncSt='ok',PM={t:null,left:null,mode:'f'},dragId=null,toastSeq=0;
+},dirty=false,tmr,syncSt='ok',syncFail=0,syncBusy=false,PM={t:null,left:null,mode:'f'},dragId=null,toastSeq=0;
 
 const blank=n=>({v:2,u:now(),profile:{name:n,email:'',u:now()},settings:{u:0,hours:[2,3,3,3,3,3,2],start:'18:00',end:'22:30',session:50,brk:10,unav:[],theme:'light',pf:25,pb:5},subjects:[],hist:[],done:{},plan:{u:0,sessions:[]}});
 const subs=()=>U.subjects.filter(s=>!s.x),tops=s=>s.topics.filter(t=>!t.x),LK=()=>'syl2:'+A.username;
@@ -403,13 +404,82 @@ function toast(msg,undoFn){
 }
 
 // ---- Storage + sync (local-first; server merge is conflict-free) ----
-const setSync=s=>{syncSt=s;const el=$('#sync-st');if(el){el.className='sync-dot '+(s=='off'?'off':s=='ing'?'ing':'');el.innerHTML=`<i></i>${s=='off'?'Offline':s=='ing'?'Syncing…':'Saved'}`}};
+const syncLabel=s=>s=='off'?'Offline':s=='err'?'Sync delayed':s=='ing'?'Syncing…':'Online · Saved';
+const setSync=s=>{syncSt=s;const el=$('#sync-st');if(el){el.className='sync-dot '+(s=='off'?'off':s=='err'?'err':s=='ing'?'ing':'');el.innerHTML=`<i></i>${syncLabel(s)}`}};
+const markSyncFail=()=>{syncFail++;if(!navigator.onLine||syncFail>=3)setSync('off');else setSync('err')};
+const markSyncOk=()=>{syncFail=0;setSync('ok')};
+function handleUnauthorized(){
+  if(!A)return;
+  clearTimeout(tmr);dirty=false;syncBusy=false;
+  localStorage.removeItem('syl2:last');
+  A=null;U=null;V.tab='dash';V.sub=null;V.modal=null;V.auth='login';V.okMsg='';V.err='Your session expired. Please sign in again.';
+  render();
+}
 const bg=()=>{const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!='checkbox')return;render()};
 function save(){U.u=now();localStorage[LK()]=JSON.stringify(U);dirty=true;localStorage[LK()+':d']=1;setSync(navigator.onLine?'ing':'off');clearTimeout(tmr);tmr=setTimeout(push,650)}
-async function push(){if(!A)return;if(!navigator.onLine){setSync('off');return}try{const r=await fetch('/api/state',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({doc:U})});if(r.status==401)return;if(r.ok){const j=await r.json();U=mergeDoc(U,j.doc);localStorage[LK()]=JSON.stringify(U);localStorage[LK()+':rev']=j.rev;dirty=false;delete localStorage[LK()+':d'];setSync('ok');bg()}}catch(e){setSync('off')}}
-async function pull(){if(!A)return;if(dirty||localStorage[LK()+':d'])return push();if(!navigator.onLine){setSync('off');return}try{const r=await fetch('/api/state?rev='+(localStorage[LK()+':rev']||0));if(!r.ok)return;const j=await r.json();if(j.same){setSync('ok');return}U=mergeDoc(U,j.doc);localStorage[LK()]=JSON.stringify(U);localStorage[LK()+':rev']=j.rev;setSync('ok');bg()}catch(e){setSync('off')}}
-async function load(){let l=null;try{l=JSON.parse(localStorage[LK()])}catch(e){}U=l||blank(A.name);try{const r=await fetch('/api/state');if(r.ok){const j=await r.json();U=mergeDoc(U,j.doc);localStorage[LK()+':rev']=j.rev;localStorage[LK()]=JSON.stringify(U);setSync('ok');if(l&&JSON.stringify(U)!=JSON.stringify(j.doc))dirty=true,push()}}catch(e){setSync('off')}}
-async function boot(){try{const r=await fetch('/api/me');if(r.ok){A=await r.json();localStorage['syl2:last']=A.username;await load()}}catch(e){const l=localStorage['syl2:last'];if(l&&localStorage['syl2:'+l]){A={username:l,name:l};U=JSON.parse(localStorage['syl2:'+l]);setSync('off')}}render()}
+async function fetchWithTimeout(url,opts={},ms=12000){
+  const ctl=typeof AbortController!='undefined'?new AbortController():null;
+  const id=ctl?setTimeout(()=>ctl.abort(),ms):null;
+  try{return await fetch(url,{credentials:'same-origin',...opts,...(ctl?{signal:ctl.signal}:{})})}
+  finally{if(id)clearTimeout(id)}
+}
+async function push(){
+  if(!A||syncBusy)return;
+  if(!navigator.onLine){setSync('off');return}
+  syncBusy=true;setSync('ing');
+  try{
+    const r=await fetchWithTimeout('/api/state',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({doc:U})});
+    if(r.status==401){handleUnauthorized();return}
+    if(!r.ok){markSyncFail();return}
+    const j=await r.json();
+    U=mergeDoc(U,j.doc);localStorage[LK()]=JSON.stringify(U);localStorage[LK()+':rev']=j.rev;dirty=false;delete localStorage[LK()+':d'];markSyncOk();bg();
+  }catch(e){
+    if(e&&e.name=='AbortError'&&navigator.onLine)setSync('err');else markSyncFail();
+  }finally{syncBusy=false}
+}
+async function pull(){
+  if(!A||syncBusy)return;
+  if(dirty||localStorage[LK()+':d'])return push();
+  if(!navigator.onLine){setSync('off');return}
+  syncBusy=true;
+  try{
+    const r=await fetchWithTimeout('/api/state?rev='+(localStorage[LK()+':rev']||0));
+    if(r.status==401){handleUnauthorized();return}
+    if(!r.ok){markSyncFail();return}
+    const j=await r.json();
+    if(j.same){markSyncOk();return}
+    U=mergeDoc(U,j.doc);localStorage[LK()]=JSON.stringify(U);localStorage[LK()+':rev']=j.rev;markSyncOk();bg();
+  }catch(e){
+    if(e&&e.name=='AbortError'&&navigator.onLine)setSync('err');else markSyncFail();
+  }finally{syncBusy=false}
+}
+async function load(){
+  let l=null;try{l=JSON.parse(localStorage[LK()])}catch(e){}
+  U=l||blank(A.name);
+  if(!navigator.onLine){setSync('off');return}
+  try{
+    const r=await fetchWithTimeout('/api/state');
+    if(r.status==401){handleUnauthorized();return}
+    if(!r.ok){markSyncFail();return}
+    const j=await r.json();
+    U=mergeDoc(U,j.doc);localStorage[LK()+':rev']=j.rev;localStorage[LK()]=JSON.stringify(U);markSyncOk();
+    if(l&&JSON.stringify(U)!=JSON.stringify(j.doc)){dirty=true;localStorage[LK()+':d']=1;setTimeout(push,100)}
+  }catch(e){
+    if(e&&e.name=='AbortError'&&navigator.onLine)setSync('err');else markSyncFail();
+  }
+}
+async function boot(){
+  try{
+    const r=await fetchWithTimeout('/api/me');
+    if(r.ok){A=await r.json();localStorage['syl2:last']=A.username;await load()}
+    else if(r.status==401){localStorage.removeItem('syl2:last')}
+    else{markSyncFail()}
+  }catch(e){
+    const l=localStorage['syl2:last'];
+    if(l&&localStorage['syl2:'+l]){A={username:l,name:l};U=JSON.parse(localStorage['syl2:'+l]);markSyncFail()}
+  }
+  render();
+}
 async function api(p,b,m){
   try{
     const r=await fetch(p,{method:m||'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});
@@ -919,7 +989,7 @@ function render(){
   }).join('');
   nv.innerHTML=`<div class="nav-brand"><span class="brand-mark">${ic('book')}</span>Study Planner</div>
     <div class="nav-links" style="display:contents">${links}</div>
-    <div class="nav-foot"><div class="user-pill"><span class="avatar">${esc(ini)}</span><div class="user-meta"><b>${esc(U.profile.name||A.name)}</b><span id="sync-st" class="sync-dot ${syncSt=='off'?'off':syncSt=='ing'?'ing':''}"><i></i>${syncSt=='off'?'Offline':syncSt=='ing'?'Syncing…':'Saved'}</span></div><button type="button" class="user-logout" data-act="logout" title="Sign out" aria-label="Sign out">${ic('logout','sm')}</button></div></div>`;
+    <div class="nav-foot"><div class="user-pill"><span class="avatar">${esc(ini)}</span><div class="user-meta"><b>${esc(U.profile.name||A.name)}</b><span id="sync-st" class="sync-dot ${syncSt=='off'?'off':syncSt=='err'?'err':syncSt=='ing'?'ing':''}"><i></i>${syncLabel(syncSt)}</span></div><button type="button" class="user-logout" data-act="logout" title="Sign out" aria-label="Sign out">${ic('logout','sm')}</button></div></div>`;
   mn.innerHTML=(({dash,subj:subjects,plan:planner,cal:calendar,rev:revision,ana:analytics,notes,prof:profile,more})[V.tab]||dash)();
   renderModal();
   scrollTo(0,y);
@@ -1118,7 +1188,8 @@ addEventListener('resize',()=>{if(A&&U)bg()});
 boot();
 setInterval(pull,30000);
 addEventListener('focus',pull);
-addEventListener('online',()=>{setSync('ing');pull()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+addEventListener('online',()=>{syncFail=0;setSync('ing');pull()});
 addEventListener('offline',()=>setSync('off'));
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
 </script>
