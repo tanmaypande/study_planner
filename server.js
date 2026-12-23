@@ -371,6 +371,7 @@ async function handle(q,s){
   if(u.pathname.startsWith('/api/')){
    if(!checkOrigin(q))return J(s,403,{error:'Request blocked: origin mismatch'});
    const ss=await sess(q),P=u.pathname;
+   if(P=='/api/health'&&q.method=='GET')return J(s,200,{ok:1,storage:store.mode});
    if(P=='/api/state'&&!ss){ // legacy single-user compatibility
     if(process.env.LEGACY_API=='off')return J(s,401,{error:'login required'});
     if(/(?:^|;\s*)sid=/.test(q.headers.cookie||''))return J(s,401,{error:'login required'});
